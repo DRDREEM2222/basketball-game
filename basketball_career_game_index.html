@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Hoops Career — Prototype with Graphics</title>
+  <style>
+    :root{--bg:#0f1724;--panel:#0b1220;--muted:#9aa6b2;--accent:#ffb84d}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;background:linear-gradient(180deg,#071226 0%,#071826 60%);color:#e6eef6}
+    #app{display:grid;grid-template-columns:1fr 380px;gap:16px;padding:16px;height:100vh;box-sizing:border-box}
+    .panel{background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(0,0,0,0.06));border-radius:12px;padding:12px;box-shadow:0 6px 20px rgba(2,6,23,0.6)}
+    #gamePanel{display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative}
+    canvas{background:url('https://raw.githubusercontent.com/lochiwei/basketball-assets/main/court.png') center/cover;border-radius:8px}
+    #overlay{position:absolute;left:20px;top:20px;right:412px;bottom:20px;display:flex;align-items:center;justify-content:center;border-radius:8px;background:rgba(2,6,23,0.6);font-weight:700;color:var(--muted);pointer-events:none}
+    #hud{display:flex;gap:8px;align-items:center;margin-top:8px}
+    button{background:var(--accent);border:0;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:600}
+    .small{font-size:12px;color:var(--muted)}
+    .side{padding:12px;height:calc(100vh - 32px);overflow:auto}
+    .stat{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,0.03)}
+    .bar{height:8px;background:rgba(255,255,255,0.06);border-radius:6px;overflow:hidden}
+    .bar > i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#ff7a7a)}
+    .center{text-align:center}
+    input[type=range]{width:100%}
+    .muted{color:var(--muted)}
+    .btn-small{padding:6px 8px;font-size:13px;border-radius:6px}
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="gamePanel" class="panel">
+      <canvas id="court" width="760" height="520" aria-label="Basketball court"></canvas>
+      <div id="overlay">Loading assets...</div>
+      <div id="hud">
+        <div class="small">Score: <strong id="score">0 - 0</strong></div>
+        <div class="small">Quarter: <strong id="quarter">1</strong></div>
+        <div class="small">Time: <strong id="time">06:00</strong></div>
+        <button id="playPause">Play</button>
+        <button id="startMatch">Start Match</button>
+      </div>
+    </div>
+    <div class="side panel">
+      <h2>Career Mode</h2>
+      <div class="muted">Graphics added — custom court image, player sprites, and ball image. This version waits for assets to load and falls back to simple shapes if images fail.</div>
+    </div>
+  </div>
+
+<script>
+const canvas = document.getElementById('court');
+const ctx = canvas.getContext('2d');
+
+const ASSETS = {
+  player: 'https://raw.githubusercontent.com/lochiwei/basketball-assets/main/player.png',
+  ai:     'https://raw.githubusercontent.com/lochiwei/basketball-assets/main/ai.png',
+  ball:   'https://raw.githubusercontent.com/lochiwei/basketball-assets/main/ball.png'
+};
+
+const assets = {player:null, ai:null, ball:null};
+
+const state = {
+  player: {x:150,y:260,hasBall:true},
+  ai:     {x:600,y:260,hasBall:false}
+};
+
+function loadImage(url){
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => { console.warn('Image failed to load:', url); resolve(null); };
+    img.src = url;
+  });
+}
+
+async function loadAssets(){
+  const overlay = document.getElementById('overlay');
+  overlay.style.display = 'flex';
+  const keys = Object.keys(ASSETS);
+  for(const k of keys){
+    assets[k] = await loadImage(ASSETS[k]);
+    overlay.textContent = `Loading assets... (${keys.indexOf(k)+1}/${keys.length})`;
+  }
+  overlay.style.display = 'none';
+  init();
+}
+
+function drawFallbackPlayer(x,y){
+  ctx.fillStyle = '#69f0ae';
+  ctx.beginPath(); ctx.arc(x,y,16,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'white'; ctx.font = '12px Arial'; ctx.fillText('P', x-5, y+5);
+}
+function drawFallbackAI(x,y){
+  ctx.fillStyle = '#ff6b6b';
+  ctx.beginPath(); ctx.rect(x-12,y-12,24,24); ctx.fill();
+  ctx.fillStyle = 'white'; ctx.font = '12px Arial'; ctx.fillText('AI', x-14, y+5);
+}
+function drawFallbackBall(x,y){
+  ctx.fillStyle = '#ffd28f'; ctx.beginPath(); ctx.arc(x,y,6,0,Math.PI*2); ctx.fill();
+}
+
+function safeDrawImage(img, dx, dy, dw, dh){
+  if(img && img.complete && img.naturalWidth > 0){
+    try{ ctx.drawImage(img, dx, dy, dw, dh); }
+    catch(e){ console.warn('drawImage failed, drawing fallback. Error:', e); return false; }
+    return true;
+  }
+  return false;
+}
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  const px = state.player.x - 16; const py = state.player.y - 16;
+  const playerDrew = safeDrawImage(assets.player, px, py, 32, 32);
+  if(!playerDrew) drawFallbackPlayer(state.player.x, state.player.y);
+
+  const ax = state.ai.x - 16; const ay = state.ai.y - 16;
+  const aiDrew = safeDrawImage(assets.ai, ax, ay, 32, 32);
+  if(!aiDrew) drawFallbackAI(state.ai.x, state.ai.y);
+
+  if(state.player.hasBall){
+    const bx = state.player.x + 8; const by = state.player.y - 6;
+    const ballDrew = safeDrawImage(assets.ball, bx, by, 12, 12);
+    if(!ballDrew) drawFallbackBall(bx+6, by+6);
+  } else if(state.ai.hasBall){
+    const bx = state.ai.x + 8; const by = state.ai.y - 6;
+    const ballDrew = safeDrawImage(assets.ball, bx, by, 12, 12);
+    if(!ballDrew) drawFallbackBall(bx+6, by+6);
+  }
+}
+
+let last = performance.now();
+function update(dt){
+  state.player.y = 260 + Math.sin(performance.now()/600) * 6;
+  state.ai.y = 260 + Math.cos(performance.now()/700) * 6;
+}
+
+let running = false;
+function loop(now){
+  const dt = (now - last) / 1000; last = now;
+  if(running){ update(dt); }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function init(){
+  running = true;
+  last = performance.now();
+  requestAnimationFrame(loop);
+}
+
+loadAssets();
+
+const playPause = document.getElementById('playPause');
+playPause.addEventListener('click', () => {
+  running = !running;
+  playPause.textContent = running ? 'Pause' : 'Play';
+});
+
+const startMatch = document.getElementById('startMatch');
+startMatch.addEventListener('click', () => {
+  alert('Match start placeholder — integrate with your match flow.');
+});
+</script>
+</body>
+</html>
